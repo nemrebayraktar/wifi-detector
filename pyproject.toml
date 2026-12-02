@@ -1,0 +1,31 @@
+[project]
+name = "wifi-detector"
+version = "0.1.0"
+description = "Wireless intrusion detection sensor (deauth, evil twin, karma, spoofed channel switch, auth and beacon floods) with a Wi-Fi security audit, plus Sentinel Console: a cross-platform alert dashboard with desktop notifications and Telegram."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Necdet Emre Bayraktar" }]
+keywords = ["security", "soc", "wids", "wifi", "deauth", "evil-twin", "802.11", "ids", "blue-team", "dashboard"]
+dependencies = []
+
+[project.optional-dependencies]
+live = ["scapy>=2.5"]
+dev = ["pytest>=7", "scapy>=2.5"]
+
+[project.scripts]
+wifi-detector = "wifi_detector.cli:main"
+sentinel-console = "sentinel_console.server:main"
+
+[project.urls]
+Repository = "https://github.com/nemrebayraktar/wifi-detector"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sentinel_console = ["static/*"]

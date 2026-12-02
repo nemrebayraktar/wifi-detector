@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel Console</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z' fill='%2322d3ee'/></svg>">
+<style>
+:root{
+  --bg:#070b14; --panel:#0d1424; --panel2:#111a2e; --line:#1c2742; --text:#e6ecf7;
+  --muted:#8091b3; --dim:#55627f; --cyan:#22d3ee; --green:#34d399; --amber:#fbbf24;
+  --red:#f43f5e; --violet:#a78bfa; --blue:#60a5fa;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+body{background:radial-gradient(1200px 500px at 70% -200px,#0f2a44 0,transparent 60%),var(--bg);min-height:100vh}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{max-width:1400px;margin:0 auto;padding:18px 22px 40px}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px;font-size:17px}
+.brand svg{filter:drop-shadow(0 0 8px #22d3ee66)}
+.brand small{font-weight:500;color:var(--muted);font-size:12px;margin-left:2px}
+.spacer{flex:1}
+.clock{font-family:var(--mono);color:var(--muted);font-size:13px}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;
+  font-size:13px;display:inline-flex;gap:6px;align-items:center;transition:.15s}
+.btn:hover{border-color:#2c3d66;background:#15203a}
+.btn.on{border-color:#22d3ee88;color:var(--cyan)}
+
+/* banner */
+.banner{margin:18px 0 16px;border-radius:16px;padding:20px 22px;display:flex;gap:18px;align-items:center;
+  border:1px solid var(--line);background:linear-gradient(135deg,#0c1f1b,#0d1424 60%);position:relative;overflow:hidden}
+.banner .orb{width:54px;height:54px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:#34d39922;box-shadow:0 0 0 6px #34d39911}
+.banner .orb i{width:18px;height:18px;border-radius:50%;background:var(--green);box-shadow:0 0 18px var(--green)}
+.banner h1{margin:0;font-size:22px;letter-spacing:.2px}
+.banner p{margin:3px 0 0;color:var(--muted)}
+.banner.alarm{background:linear-gradient(135deg,#2a0b16,#0d1424 65%);border-color:#f43f5e66;animation:glow 1.6s infinite}
+.banner.alarm .orb{background:#f43f5e22;box-shadow:0 0 0 6px #f43f5e14}
+.banner.alarm .orb i{background:var(--red);box-shadow:0 0 22px var(--red);animation:pulse 1s infinite}
+.banner.idle{background:linear-gradient(135deg,#141a2b,#0d1424 65%)}
+.banner.idle .orb{background:#8091b322;box-shadow:0 0 0 6px #8091b311}
+.banner.idle .orb i{background:var(--muted);box-shadow:none}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.chip{font-size:12px;border-radius:999px;padding:3px 10px;border:1px solid #f43f5e55;background:#f43f5e1a;color:#fda4af}
+@keyframes pulse{50%{transform:scale(.7);opacity:.6}}
+@keyframes glow{50%{box-shadow:0 0 0 1px #f43f5e55,0 0 40px #f43f5e22}}
+
+/* grid */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.kpi b{display:block;font:600 26px/1.1 var(--mono);margin-top:4px}
+.kpi span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.8px}
+.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.panel h2{font-size:13px;margin:0 0 12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;
+  display:flex;align-items:center;gap:10px}
+.panel h2 .spacer{flex:1}
+.stack{display:flex;flex-direction:column;gap:14px;min-width:0}
+
+/* sensors */
+.sensors{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.sensor{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:13px;cursor:pointer;transition:.15s}
+.sensor:hover{border-color:#2c3d66}
+.sensor.sel{border-color:#22d3ee88;box-shadow:0 0 0 1px #22d3ee33 inset}
+.sensor .hd{display:flex;align-items:center;gap:8px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+.dot.off{background:var(--dim);box-shadow:none}
+.dot.atk{background:var(--red);box-shadow:0 0 10px var(--red);animation:pulse 1s infinite}
+.sensor .nm{font-weight:600}
+.sensor .host{color:var(--muted);font-size:12px;margin-left:auto;font-family:var(--mono)}
+.sensor .stats{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:10px;font-size:12px;color:var(--muted)}
+.sensor .stats b{color:var(--text);font-family:var(--mono);font-weight:600}
+.badge{font-size:11px;border-radius:6px;padding:1px 7px;background:#fbbf241f;color:var(--amber);border:1px solid #fbbf2444}
+canvas.spark{width:100%;height:34px;margin-top:8px;display:block}
+
+/* chart */
+#chart{width:100%;height:230px;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+
+/* feed */
+.filters{display:flex;gap:6px}
+.filters button{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted);text-transform:none;letter-spacing:0}
+.filters button.on{color:var(--cyan);border-color:#22d3ee66}
+.feed{display:flex;flex-direction:column;gap:8px;max-height:640px;overflow:auto;padding-right:4px}
+.al{border:1px solid var(--line);border-left:3px solid var(--violet);border-radius:10px;padding:10px 12px;background:var(--panel2);animation:in .35s ease}
+.al.start{border-left-color:var(--red)} .al.event{border-left-color:var(--violet)}
+.al.end{border-left-color:var(--green);opacity:.85} .al.medium.event{border-left-color:var(--amber)}
+.al .t{display:flex;gap:8px;align-items:baseline}
+.al .t b{font-weight:600}
+.al .t time{margin-left:auto;font:12px var(--mono);color:var(--muted);white-space:nowrap}
+.al p{margin:5px 0 0;color:#c3cde3;font-size:13px;word-break:break-word}
+.al .src{font-size:11px;color:var(--dim);margin-top:5px;font-family:var(--mono)}
+@keyframes in{from{transform:translateY(-6px);opacity:0}}
+.empty{color:var(--muted);text-align:center;padding:26px 10px;font-size:13px}
+
+/* audit */
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--dim);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.8px;padding:0 8px 8px}
+td{padding:8px;border-top:1px solid var(--line);vertical-align:top}
+td.mono{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.grade{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;font:700 15px var(--mono)}
+.gA{background:#34d39922;color:var(--green)} .gB{background:#60a5fa22;color:var(--blue)}
+.gC{background:#fbbf2422;color:var(--amber)} .gF{background:#f43f5e22;color:var(--red)}
+.issues{color:var(--muted);font-size:12px}
+
+/* connect */
+.connect{background:#0b1a2a;border:1px dashed #22d3ee55;border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.connect h3{margin:0 0 6px;font-size:15px}
+.connect p{margin:4px 0;color:var(--muted)}
+.connect code,.cmd{font-family:var(--mono);font-size:12.5px}
+.cmd{display:block;background:#050911;border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:7px 0;color:#a5f3fc;overflow-x:auto;white-space:pre}
+.toast{position:fixed;right:18px;bottom:18px;background:#111a2e;border:1px solid var(--line);border-radius:10px;padding:10px 14px;opacity:0;transform:translateY(8px);transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+@media (max-width:980px){.grid{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 32 32"><path d="M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z" fill="none" stroke="#22d3ee" stroke-width="2.2"/><path d="m11 16 3.5 3.5L21.5 12" fill="none" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round"/></svg>
+      Sentinel Console <small id="ver"></small>
+    </div>
+    <div class="spacer"></div>
+    <span class="clock" id="clock"></span>
+    <button class="btn" id="bSound" title=""></button>
+    <button class="btn" id="bNotif"></button>
+    <button class="btn" id="bTest"></button>
+    <button class="btn" id="bLang">EN</button>
+  </div>
+
+  <div class="banner idle" id="banner">
+    <div class="orb"><i></i></div>
+    <div><h1 id="bTitle"></h1><p id="bSub"></p><div class="chips" id="bChips"></div></div>
+  </div>
+
+  <div id="connect"></div>
+
+  <div class="kpis">
+    <div class="kpi"><span data-t="kAlerts"></span><b id="kAlerts">0</b></div>
+    <div class="kpi"><span data-t="kActive"></span><b id="kActive">0</b></div>
+    <div class="kpi"><span data-t="kSensors"></span><b id="kSensors">0</b></div>
+    <div class="kpi"><span data-t="kNets"></span><b id="kNets">–</b></div>
+  </div>
+
+  <div class="grid">
+    <div class="stack">
+      <div class="panel"><h2 data-t="sensors"></h2><div class="sensors" id="sensors"></div></div>
+      <div class="panel">
+        <h2><span data-t="live"></span><span class="spacer"></span><span id="chartWho" style="text-transform:none;letter-spacing:0"></span></h2>
+        <canvas id="chart"></canvas><div class="legend" id="legend"></div>
+      </div>
+      <div class="panel"><h2 data-t="audit"></h2><div id="audit"></div></div>
+    </div>
+    <div class="panel">
+      <h2><span data-t="feed"></span><span class="spacer"></span>
+        <span class="filters" id="filters">
+          <button data-f="all" class="on" data-t="fAll"></button>
+          <button data-f="wifi">Wi-Fi</button>
+          <button data-f="flood">Flood</button>
+        </span></h2>
+      <div class="feed" id="feed"></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const KEY = new URLSearchParams(location.search).get("key") || "";
+const Q = KEY ? "&key=" + encodeURIComponent(KEY) : "";
+const $ = id => document.getElementById(id);
+
+const T = {
+ tr:{ok:"Ortam temiz",okSub:"Tüm sensörler normal. Şüpheli bir hareket yok.",
+     alarm:"SALDIRI TESPİT EDİLDİ",alarmSub:"Aktif olaylar aşağıda. Sensör izlemeye devam ediyor.",
+     idle:"Sensör bekleniyor",idleSub:"Henüz bağlı bir sensör yok. Aşağıdaki komutla bağla.",
+     offline:"Sensör bağlantısı yok",offlineSub:"Son 20 saniyedir sensörden haber yok.",
+     kAlerts:"Toplam alarm",kActive:"Aktif saldırı",kSensors:"Çevrimiçi sensör",kNets:"Görülen ağ",
+     sensors:"Sensörler",live:"Canlı trafik",audit:"Wi-Fi güvenlik denetimi",feed:"Alarm akışı",
+     fAll:"Tümü",noSensor:"Sensör yok",noAlerts:"Henüz alarm yok. Bir saldırı testi başlattığında burada anında görünecek.",
+     noAudit:"Wi-Fi sensörü öğrenme süresini (20 sn) bitirince çevredeki ağlar notlandırılır.",
+     learning:"öğreniyor",online:"çevrimiçi",off:"çevrimdışı",ch:"Kanal",nets:"Ağ",rogue:"Sahte AP",hop:"tüm kanallar",
+     last:"Son veri",sound:"Ses",notif:"Masaüstü bildirimi",test:"Test",
+     grade:"Not",ssid:"Ağ",sec:"Güvenlik",chan:"Kanal",sig:"Sinyal",issues:"Bulgular",none:"Sorun yok",
+     conT:"Sensörleri bağla",conP:"Kali'de (Wi-Fi sensörü) şu komutu çalıştır:",conF:"Flood Detector için aynı adres ve anahtar:",
+     conN:"Mac güvenlik duvarı Python için izin sorarsa ‘İzin Ver’ de. Windows'tan izleyeceksen UTM ağını ‘Bridged’ yap.",
+     sentTest:"Test alarmı gönderildi",notifOn:"Tarayıcı bildirimleri açık",soundOn:"Ses açık",soundOff:"Ses kapalı",
+     ago:s=>s<60?`${Math.round(s)} sn önce`:`${Math.round(s/60)} dk önce`,
+     labels:{deauth:"Deauth saldırısı",auth_flood:"Kimlik doğrulama seli",evil_twin:"Evil twin (sahte ikiz)",
+       karma:"Karma / MANA sahte AP",csa:"Sahte kanal değiştirme",beacon_flood:"Beacon seli",attack_chain:"Saldırı zinciri",
+       disassoc:"Disassociation seli",bssid_spoof:"Sahte MAC (BSSID)",
+       syn:"SYN flood",udp:"UDP flood",icmp:"ICMP flood",amp:"Amplifikasyon",test:"Test"}},
+ en:{ok:"All clear",okSub:"Every sensor reports normal activity.",
+     alarm:"ATTACK DETECTED",alarmSub:"Active incidents below. Sensors keep watching.",
+     idle:"Waiting for a sensor",idleSub:"No sensor connected yet. Use the command below.",
+     offline:"Sensor connection lost",offlineSub:"No data from the sensor for 20 seconds.",
+     kAlerts:"Alerts",kActive:"Active attacks",kSensors:"Sensors online",kNets:"Networks seen",
+     sensors:"Sensors",live:"Live traffic",audit:"Wi-Fi security audit",feed:"Alert feed",
+     fAll:"All",noSensor:"No sensors",noAlerts:"No alerts yet. Start an attack test and it will appear here instantly.",
+     noAudit:"Nearby networks are graded once the Wi-Fi sensor finishes learning (20 s).",
+     learning:"learning",online:"online",off:"offline",ch:"Channel",nets:"Networks",rogue:"Rogue APs",hop:"all channels",
+     last:"Last data",sound:"Sound",notif:"Desktop alerts",test:"Test",
+     grade:"Grade",ssid:"Network",sec:"Security",chan:"Channel",sig:"Signal",issues:"Findings",none:"No issues",
+     conT:"Connect your sensors",conP:"On Kali (Wi-Fi sensor) run:",conF:"Flood Detector uses the same address and key:",
+     conN:"If the macOS firewall asks about Python, click Allow. To watch from Windows, set the UTM network to Bridged.",
+     sentTest:"Test alert sent",notifOn:"Browser notifications on",soundOn:"Sound on",soundOff:"Sound off",
+     ago:s=>s<60?`${Math.round(s)} s ago`:`${Math.round(s/60)} min ago`,
+     labels:{deauth:"Deauth attack",auth_flood:"Authentication flood",evil_twin:"Evil twin",karma:"Karma / MANA rogue AP",
+       csa:"Spoofed channel switch",beacon_flood:"Beacon flood",attack_chain:"Attack chain",syn:"SYN flood",
+       disassoc:"Disassociation flood",bssid_spoof:"Spoofed BSSID",
+       udp:"UDP flood",icmp:"ICMP flood",amp:"Amplification",test:"Test"}}
+};
+let lang = (localStorageGet("lang") || ((navigator.language||"").toLowerCase().startsWith("tr") ? "tr" : "en")) === "tr" ? "tr" : "en";
+const t = k => T[lang][k];
+
+const METRICS = {
+  wifi:[["deauth_rate","Deauth/s","#f43f5e"],["disassoc_rate","Disassoc/s","#fb923c"],["join_rate","Join/s","#fbbf24"],["beacon_rate","Beacon/s","#22d3ee"],["new_aps","New AP","#a78bfa"]],
+  flood:[["syn_rate","SYN/s","#f43f5e"],["udp_rate","UDP/s","#fbbf24"],["icmp_rate","ICMP/s","#22d3ee"],["amp_kbps","Amp KB/s","#a78bfa"]]
+};
+const ICON = {disassoc:"🔌",bssid_spoof:"🎭",deauth:"📡",auth_flood:"🌊",evil_twin:"👯",karma:"🎣",csa:"🔀",beacon_flood:"📶",attack_chain:"⛓️",
+  syn:"🌀",udp:"💥",icmp:"📣",amp:"🔊",test:"🔔"};
+
+let state = null, seq = 0, alerts = [], filter = "all", selected = null, firstLoad = true;
+let soundOn = localStorageGet("sound") !== "0";
+
+function localStorageGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function localStorageSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function hhmmss(ts){ return new Date(ts*1000).toLocaleTimeString(lang==="tr"?"tr-TR":"en-GB",{hour12:false}); }
+function toast(msg){ const el=$("toast"); el.textContent=msg; el.classList.add("show"); clearTimeout(toast.h); toast.h=setTimeout(()=>el.classList.remove("show"),2200); }
+
+/* --- sound: short alarm made with WebAudio, no files --- */
+let ac = null;
+function beep(urgent){
+  if(!soundOn) return;
+  try{
+    ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+    const notes = urgent ? [880,660,880,660] : [740,988];
+    notes.forEach((f,i)=>{
+      const o=ac.createOscillator(), g=ac.createGain(), s=ac.currentTime+i*0.16;
+      o.type="square"; o.frequency.value=f; g.gain.setValueAtTime(0.0001,s);
+      g.gain.exponentialRampToValueAtTime(0.12,s+0.02); g.gain.exponentialRampToValueAtTime(0.0001,s+0.14);
+      o.connect(g).connect(ac.destination); o.start(s); o.stop(s+0.15);
+    });
+  }catch(e){}
+}
+function tx(a,f){ return (lang==="tr" && a[f+"_tr"]) ? a[f+"_tr"] : (a[f]||""); }
+function browserNotify(a){
+  if(!("Notification" in window) || Notification.permission!=="granted" || !document.hidden) return;
+  try{ new Notification(tx(a,"title")||"Sentinel", {body:tx(a,"text"), tag:(a.sensor||"")+(a.kind||""), renotify:true}); }catch(e){}
+}
+
+/* --- rendering --- */
+function applyLang(){
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));
+  $("bLang").textContent = lang==="tr" ? "EN" : "TR";
+  $("bSound").textContent = (soundOn?"🔊 ":"🔇 ")+t("sound"); $("bSound").classList.toggle("on",soundOn);
+  $("bNotif").textContent = "🖥 "+t("notif");
+  $("bNotif").classList.toggle("on", "Notification" in window && Notification.permission==="granted");
+  $("bTest").textContent = "🔔 "+t("test");
+  if(state) render();
+}
+
+function render(){
+  const s = state, sensors = s.sensors;
+  $("ver").textContent = "v"+s.version;
+  const online = sensors.filter(x=>x.online);
+  const active = s.active || [];
+  const ban = $("banner");
+  let cls="", title, sub;
+  if(active.length){ cls="alarm"; title=t("alarm"); sub=t("alarmSub"); }
+  else if(!sensors.length){ cls="idle"; title=t("idle"); sub=t("idleSub"); }
+  else if(!online.length){ cls="idle"; title=t("offline"); sub=t("offlineSub"); }
+  else { title=t("ok"); sub=t("okSub"); }
+  ban.className = "banner "+cls; $("bTitle").textContent=title; $("bSub").textContent=sub;
+  $("bChips").innerHTML = active.map(a=>`<span class="chip">${ICON[a.kind]||"⚠️"} ${esc(t("labels")[a.kind]||a.label)} · ${esc(a.host)} · ${hhmmss(a.ts)}</span>`).join("");
+  document.title = (active.length?"🔴 ":"")+"Sentinel Console";
+
+  // connect hint
+  const c = s.connect;
+  if(c && !online.length){
+    const addrs = (c.addresses||[]).slice(0,3);
+    const base = addrs.length ? addrs.map(a=>`http://${a}:${c.port}`) : [`http://<MAC-IP>:${c.port}`];
+    const utm = c.remote ? [`http://192.168.64.1:${c.port}`] : [];
+    const urls = [...new Set([...utm, ...base])];
+    $("connect").innerHTML = `<div class="connect"><h3>🔌 ${t("conT")}</h3><p>${t("conP")}</p>
+      ${urls.map(u=>`<code class="cmd">sudo wifi-detector monitor -i wlan0mon --ssid "AğınınAdı" --console ${esc(u)} --console-key ${esc(c.key)}</code>`).join("")}
+      <p>${t("conF")}</p><code class="cmd">sudo flood-detector monitor --console ${esc(urls[0])} --console-key ${esc(c.key)}</code>
+      <p style="font-size:12px">${t("conN")}</p></div>`;
+  } else $("connect").innerHTML = "";
+
+  // KPIs
+  $("kAlerts").textContent = Object.values(s.totals||{}).reduce((a,b)=>a+b,0);
+  $("kActive").textContent = active.length; $("kActive").style.color = active.length?"var(--red)":"";
+  $("kSensors").textContent = `${online.length}/${sensors.length}`;
+  const wifi = sensors.find(x=>x.sensor==="wifi");
+  $("kNets").textContent = wifi && wifi.status && wifi.status.metrics ? wifi.status.metrics.networks : "–";
+
+  // sensors
+  if(!selected || !sensors.find(x=>x.sensor+x.host===selected)) selected = sensors[0] ? sensors[0].sensor+sensors[0].host : null;
+  $("sensors").innerHTML = sensors.length ? sensors.map(x=>{
+    const st = x.status||{}, m = st.metrics||{}, atk = active.some(a=>a.sensor===x.sensor&&a.host===x.host);
+    const id = x.sensor+x.host;
+    let stats = "";
+    if(x.sensor==="wifi"){
+      stats = `<div>${t("ch")}: <b>${st.channel ?? (st.metrics ? t("hop") : "–")}</b></div><div>${t("nets")}: <b>${m.networks ?? "–"}</b></div>
+        <div>Deauth/s: <b>${(m.deauth_rate??0).toFixed(1)}</b></div><div>${t("rogue")}: <b style="color:${m.rogues?"var(--red)":""}">${m.rogues ?? 0}</b></div>`;
+    } else {
+      stats = METRICS.flood.map(([k,l])=>`<div>${l}: <b>${Number(m[k]??0).toFixed(0)}</b></div>`).join("");
+    }
+    return `<div class="sensor ${id===selected?"sel":""}" data-id="${esc(id)}">
+      <div class="hd"><span class="dot ${!x.online?"off":atk?"atk":""}"></span><span class="nm">${esc(x.name)}</span>
+      ${st.learning?`<span class="badge">${t("learning")}</span>`:""}<span class="host">${esc(x.host)}</span></div>
+      <div class="stats">${stats}</div>
+      <div style="font-size:11px;color:var(--dim);margin-top:6px">${x.online?t("online"):t("off")} · ${t("last")}: ${t("ago")(s.now-x.last_seen)}</div>
+      <canvas class="spark" data-id="${esc(id)}"></canvas></div>`;
+  }).join("") : `<div class="empty">${t("noSensor")}</div>`;
+  document.querySelectorAll(".sensor").forEach(el=>el.onclick=()=>{selected=el.dataset.id; render();});
+  document.querySelectorAll("canvas.spark").forEach(cv=>{
+    const x = sensors.find(y=>y.sensor+y.host===cv.dataset.id);
+    const key = x.sensor==="wifi" ? "deauth_rate" : "syn_rate";
+    drawLines(cv, x.series.slice(-60), [[key,"",x.sensor==="wifi"?"#f43f5e":"#22d3ee"]], true);
+  });
+
+  // chart
+  const sel = sensors.find(x=>x.sensor+x.host===selected);
+  const defs = sel ? (METRICS[sel.sensor]||[]) : [];
+  $("chartWho").textContent = sel ? `${sel.name} · ${sel.host}` : "";
+  drawLines($("chart"), sel ? sel.series : [], defs, false);
+  $("legend").innerHTML = defs.map(([k,l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join("");
+
+  // audit
+  const aud = wifi && wifi.status && wifi.status.audit;
+  $("audit").innerHTML = aud && aud.length ? `<table><tr><th>${t("grade")}</th><th>${t("ssid")}</th><th>${t("sec")}</th><th>PMF</th><th>WPS</th><th>${t("chan")}</th><th>${t("sig")}</th><th>${t("issues")}</th></tr>
+    ${aud.map(a=>`<tr><td><span class="grade g${esc(a.grade)}">${esc(a.grade)}</span></td><td>${esc(a.ssid)}</td><td class="mono">${esc(a.security)}</td>
+      <td class="mono">${esc(a.pmf)}</td><td class="mono">${a.wps?"on":"off"}</td><td class="mono">${esc((a.channels||[]).join(","))}</td>
+      <td class="mono">${a.signal!=null?a.signal+" dBm":"?"}</td><td class="issues">${esc(((lang==="tr"&&a.issues_tr)?a.issues_tr:(a.issues||[])).join(" · ")||t("none"))}</td></tr>`).join("")}</table>`
+    : `<div class="empty">${t("noAudit")}</div>`;
+
+  renderFeed();
+}
+
+let feedKey = "";
+function renderFeed(force){
+  const key = `${filter}|${lang}|${alerts.length}|${alerts.length?alerts[alerts.length-1].id:0}`;
+  if(key===feedKey && !force) return;      // re-render only on change: no flicker
+  feedKey = key;
+  const list = alerts.filter(a=>filter==="all"||a.sensor===filter).slice().reverse();
+  $("feed").innerHTML = list.length ? list.map(a=>`<div class="al ${esc(a.state)} ${esc(a.severity)}">
+      <div class="t"><b>${esc(tx(a,"title"))}</b><time>${hhmmss(a.ts)}</time></div>
+      <p>${esc(tx(a,"text"))}</p><div class="src">${esc((T.en.labels[a.kind]?t("labels")[a.kind]:a.label)||"")} · ${esc(a.sensor)} @ ${esc(a.host)}</div></div>`).join("")
+    : `<div class="empty">${t("noAlerts")}</div>`;
+}
+
+function drawLines(cv, pts, defs, spark){
+  const dpr = window.devicePixelRatio||1, w = cv.clientWidth, h = cv.clientHeight;
+  if(!w) return;
+  cv.width = w*dpr; cv.height = h*dpr;
+  const g = cv.getContext("2d"); g.scale(dpr,dpr); g.clearRect(0,0,w,h);
+  const padL = spark?0:42, padB = spark?2:20, padT = spark?2:8, W = w-padL-4, H = h-padB-padT;
+  let max = 1;
+  defs.forEach(([k])=>pts.forEach(p=>{ const v=+p[k]||0; if(v>max) max=v; }));
+  max = niceMax(max);
+  if(!spark){
+    g.font = "11px ui-monospace,Menlo,monospace"; g.fillStyle = "#55627f"; g.strokeStyle = "#1c2742"; g.lineWidth = 1;
+    for(let i=0;i<=4;i++){ const y = padT+H-H*i/4; g.beginPath(); g.moveTo(padL,y); g.lineTo(w,y); g.stroke();
+      g.fillText(fmt(max*i/4), 2, y+4); }
+    if(pts.length>1){ const t0=pts[0].ts, t1=pts[pts.length-1].ts;
+      [0,.5,1].forEach(f=>{ const tt=t0+(t1-t0)*f, x=padL+W*f; g.textAlign=f===0?"left":f===1?"right":"center"; g.fillText(hhmmss(tt).slice(0,5), x, h-4); });
+      g.textAlign="left"; }
+    if(!pts.length){ g.fillStyle="#55627f"; g.textAlign="center"; g.font="13px sans-serif"; g.fillText("—", w/2, h/2); g.textAlign="left"; }
+  }
+  if(pts.length<2) return;
+  const t0 = pts[0].ts, span = Math.max(pts[pts.length-1].ts - t0, 1);
+  defs.forEach(([k,,col])=>{
+    g.beginPath();
+    pts.forEach((p,i)=>{ const x = padL + W*(p.ts-t0)/span, y = padT + H - H*Math.min(+p[k]||0,max)/max;
+      (i && p.ts-pts[i-1].ts < 30) ? g.lineTo(x,y) : g.moveTo(x,y); });   // gap = sensor was off
+    g.strokeStyle = col; g.lineWidth = spark?1.5:2; g.lineJoin="round"; g.stroke();
+    if(spark){ g.lineTo(padL+W,padT+H); g.lineTo(padL,padT+H); g.closePath(); g.fillStyle=col+"22"; g.fill(); }
+  });
+}
+function niceMax(v){ const p = Math.pow(10, Math.floor(Math.log10(v))); for(const m of [1,2,5,10]) if(v<=m*p) return m*p; return 10*p; }
+function fmt(v){ return v>=1000 ? (v/1000).toFixed(v>=10000?0:1)+"k" : (v<10&&v%1? v.toFixed(1) : Math.round(v)); }
+
+/* --- polling --- */
+async function poll(){
+  try{
+    const r = await fetch(`/api/state?after=${seq}${Q}`, {cache:"no-store"});
+    if(r.status===401){ $("bTitle").textContent="🔑 ?key=…"; return; }
+    const s = await r.json();
+    const fresh = s.alerts.filter(a=>a.id>seq);
+    if(s.seq < seq){ alerts = []; }            // console restarted
+    alerts = alerts.concat(fresh).slice(-300);
+    seq = s.seq; state = s;
+    if(!firstLoad){
+      const loud = fresh.filter(a=>a.state!=="end");
+      if(loud.length){ beep(loud.some(a=>a.state==="start"||a.severity==="high")); loud.forEach(browserNotify); }
+    }
+    firstLoad = false;
+    render();
+  }catch(e){ /* console stopped: keep last view */ }
+}
+
+$("bLang").onclick = ()=>{ lang = lang==="tr"?"en":"tr"; localStorageSet("lang",lang); applyLang(); };
+$("bSound").onclick = ()=>{ soundOn=!soundOn; localStorageSet("sound",soundOn?"1":"0"); applyLang(); toast(soundOn?t("soundOn"):t("soundOff")); if(soundOn) beep(false); };
+$("bNotif").onclick = async ()=>{ if(!("Notification" in window)) return; await Notification.requestPermission(); applyLang(); if(Notification.permission==="granted") toast(t("notifOn")); };
+$("bTest").onclick = async ()=>{ await fetch(`/api/test?x=1${Q}`,{method:"POST"}); toast(t("sentTest")); };
+$("filters").onclick = e=>{ const b=e.target.closest("button"); if(!b) return; filter=b.dataset.f;
+  document.querySelectorAll("#filters button").forEach(x=>x.classList.toggle("on",x===b)); renderFeed(true); };
+setInterval(()=>{ $("clock").textContent = new Date().toLocaleString(lang==="tr"?"tr-TR":"en-GB",{hour12:false}); },1000);
+window.addEventListener("resize", ()=>state&&render());
+applyLang(); poll(); setInterval(poll, 1500);
+</script>
+</body>
+</html>
