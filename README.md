@@ -162,7 +162,7 @@ Event format (shared with Flood Detector):
 
 ```bash
 pip install -e ".[dev]"
-pytest -q        # 52 tests: every attack, no false positives, both languages, interface restore, console auth
+pytest -q        # 53 tests: every attack, no false positives, both languages, interface restore, console auth
 ```
 
 CI runs the tests on Linux, macOS and Windows with Python 3.9 and 3.12.

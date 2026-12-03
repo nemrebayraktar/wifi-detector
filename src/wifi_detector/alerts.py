@@ -316,11 +316,16 @@ class JsonlSink:
 
 class _Background:
     """Deliver over the network from a worker thread, so a slow or dead
-    endpoint never delays detection. Bounded queue: drops when overloaded."""
+    endpoint never delays detection. With retry=True, undelivered alerts wait
+    (in order) and are retried with growing pauses until the network is back."""
 
-    def __init__(self, deliver: Callable[[dict], None], name: str) -> None:
+    def __init__(self, deliver: Callable[[dict], None], name: str, retry: bool = False) -> None:
         self._deliver = deliver
         self._name = name
+        self._retry = retry
+        self._closing = threading.Event()
+        self._offline = False
+        self.retry_delay = 5.0
         self._q: "queue.Queue[Optional[dict]]" = queue.Queue(maxsize=200)
         self._t = threading.Thread(target=self._loop, daemon=True)
         self._t.start()
@@ -330,20 +335,42 @@ class _Background:
             ev = self._q.get()
             if ev is None:
                 return
-            try:
-                self._deliver(ev)
-            except Exception as exc:  # never stop detection
-                print(f"[warn] {self._name} delivery failed: {exc}", file=sys.stderr)
+            delay = self.retry_delay
+            while True:
+                try:
+                    self._deliver(ev)
+                    if self._offline:
+                        print(f"[info] {self._name} reachable again, sending queued alerts.",
+                              file=sys.stderr)
+                        self._offline = False
+                    break
+                except Exception as exc:  # never stop detection
+                    if not self._offline:
+                        print(f"[warn] {self._name} delivery failed: {exc}"
+                              + (" (queued, will retry)" if self._retry else ""),
+                              file=sys.stderr)
+                        self._offline = self._retry
+                    stale = isinstance(ev, dict) and ev.get("type") == "status"
+                    if not self._retry or stale or self._closing.wait(delay):
+                        break
+                    delay = min(delay * 2, 300.0)
 
     def send(self, ev: dict) -> None:
         try:
             self._q.put_nowait(ev)
         except queue.Full:
-            print(f"[warn] {self._name} queue full, alert dropped", file=sys.stderr)
+            if not getattr(self, "_full_warned", False):
+                print(f"[warn] {self._name} queue full, newest alerts dropped", file=sys.stderr)
+                self._full_warned = True
+
+    @property
+    def queued(self) -> int:
+        return self._q.qsize()
 
     def close(self, timeout: float = 5.0) -> None:
         self._q.put(None)
         self._t.join(timeout)
+        self._closing.set()
 
 
 def telegram_from_env() -> Optional[tuple]:
@@ -362,7 +389,7 @@ class TelegramSink(_Background):
     def __init__(self, token: str, chat_id: str, timeout: float = 8.0,
                  lang: str = "en") -> None:
         self.token, self.chat_id, self.timeout, self.lang = token, chat_id, timeout, lang
-        super().__init__(self._post, "Telegram")
+        super().__init__(self._post, "Telegram", retry=True)
 
     @classmethod
     def from_env(cls, lang: str = "en") -> "TelegramSink":
@@ -391,7 +418,7 @@ class ConsoleSender(_Background):
         if "://" not in url:
             url = "http://" + url
         self.url, self.key, self.timeout = url, key, timeout
-        super().__init__(self._post, "Sentinel Console")
+        super().__init__(self._post, "Sentinel Console", retry=True)
 
     def _post(self, ev: dict) -> None:
         req = urllib.request.Request(

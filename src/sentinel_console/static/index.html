@@ -199,7 +199,7 @@ const T = {
        disassoc:"Disassociation seli",bssid_spoof:"Sahte MAC (BSSID)",
        file_change:"Kritik dosya değişti",persistence:"Otomatik başlatma",listener:"Yeni dinleyen port",
        user:"Kullanıcı hesabı",admin:"Yönetici yetkisi",posture:"Güvenlik ayarı",process:"Şüpheli süreç",
-       brute_force:"Başarısız girişler",malware:"Zararlı dosya",suspicious_file:"Şüpheli dosya",quarantine:"Karantina",
+       brute_force:"Başarısız girişler",malware:"Zararlı dosya",suspicious_file:"Şüpheli dosya",quarantine:"Karantina",extension:"Tarayıcı eklentisi",
        syn:"SYN flood",udp:"UDP flood",icmp:"ICMP flood",amp:"Amplifikasyon",test:"Test"}},
  en:{ok:"All clear",okSub:"Every sensor reports normal activity.",
      alarm:"ATTACK DETECTED",alarmSub:"Active incidents below. Sensors keep watching.",
@@ -221,18 +221,19 @@ const T = {
        disassoc:"Disassociation flood",bssid_spoof:"Spoofed BSSID",
        file_change:"Critical file changed",persistence:"Autostart entry",listener:"New listening port",
        user:"User account",admin:"Admin rights",posture:"Security setting",process:"Suspicious process",
-       brute_force:"Failed logins",malware:"Malicious file",suspicious_file:"Suspicious file",quarantine:"Quarantine",
+       brute_force:"Failed logins",malware:"Malicious file",suspicious_file:"Suspicious file",quarantine:"Quarantine",extension:"Browser extension",
        udp:"UDP flood",icmp:"ICMP flood",amp:"Amplification",test:"Test"}}
 };
 let lang = (localStorageGet("lang") || ((navigator.language||"").toLowerCase().startsWith("tr") ? "tr" : "en")) === "tr" ? "tr" : "en";
 const t = k => T[lang][k];
 
 const METRICS = {
-  wifi:[["deauth_rate","Deauth/s","#f43f5e"],["disassoc_rate","Disassoc/s","#fb923c"],["join_rate","Join/s","#fbbf24"],["beacon_rate","Beacon/s","#22d3ee"],["new_aps","New AP","#a78bfa"]],
-  host:[["alerts","Alerts","#f43f5e"],["scanned","Scanned files","#a78bfa"],["quarantined","Quarantined","#fbbf24"],["processes","Processes","#22d3ee"]],
-  flood:[["syn_rate","SYN/s","#f43f5e"],["udp_rate","UDP/s","#fbbf24"],["icmp_rate","ICMP/s","#22d3ee"],["amp_kbps","Amp KB/s","#a78bfa"]]
+  wifi:[["deauth_rate","Deauth/s","#f43f5e","Deauth/sn"],["disassoc_rate","Disassoc/s","#fb923c","Disassoc/sn"],["join_rate","Join/s","#fbbf24","Bağlantı/sn"],["beacon_rate","Beacon/s","#22d3ee","Beacon/sn"],["new_aps","New AP","#a78bfa","Yeni AP"]],
+  host:[["alerts","Alerts","#f43f5e","Alarm"],["scanned","Scanned files","#a78bfa","Taranan dosya"],["quarantined","Quarantined","#fbbf24","Karantina"],["processes","Processes","#22d3ee","Süreç"]],
+  flood:[["syn_rate","SYN/s","#f43f5e","SYN/sn"],["udp_rate","UDP/s","#fbbf24","UDP/sn"],["icmp_rate","ICMP/s","#22d3ee","ICMP/sn"],["amp_kbps","Amp KB/s","#a78bfa","Amp KB/sn"]]
 };
-const ICON = {file_change:"📝",persistence:"🔁",listener:"👂",user:"👤",admin:"👑",posture:"🛡️",process:"⚙️",
+const ml = d => (lang==="tr" && d[3]) ? d[3] : d[1];
+const ICON = {extension:"🧩",file_change:"📝",persistence:"🔁",listener:"👂",user:"👤",admin:"👑",posture:"🛡️",process:"⚙️",
   brute_force:"🔐",malware:"☣️",suspicious_file:"⚠️",quarantine:"🧊",disassoc:"🔌",bssid_spoof:"🎭",deauth:"📡",auth_flood:"🌊",evil_twin:"👯",karma:"🎣",csa:"🔀",beacon_flood:"📶",attack_chain:"⛓️",
   syn:"🌀",udp:"💥",icmp:"📣",amp:"🔊",test:"🔔"};
 
@@ -325,7 +326,7 @@ function render(){
       stats = `<div>${t("ch")}: <b>${st.channel ?? (st.metrics ? t("hop") : "–")}</b></div><div>${t("nets")}: <b>${m.networks ?? "–"}</b></div>
         <div>Deauth/s: <b>${(m.deauth_rate??0).toFixed(1)}</b></div><div>${t("rogue")}: <b style="color:${m.rogues?"var(--red)":""}">${m.rogues ?? 0}</b></div>`;
     } else {
-      stats = (METRICS[x.sensor]||METRICS.flood).map(([k,l])=>`<div>${l}: <b>${Number(m[k]??0).toFixed(0)}</b></div>`).join("");
+      stats = (METRICS[x.sensor]||METRICS.flood).map(d=>[d[0],ml(d)]).map(([k,l])=>`<div>${l}: <b>${Number(m[k]??0).toFixed(0)}</b></div>`).join("");
     }
     return `<div class="sensor ${id===selected?"sel":""}" data-id="${esc(id)}">
       <div class="hd"><span class="dot ${!x.online?"off":atk?"atk":""}"></span><span class="nm">${esc(x.name)}</span>
@@ -346,7 +347,7 @@ function render(){
   const defs = sel ? (METRICS[sel.sensor]||[]) : [];
   $("chartWho").textContent = sel ? `${sel.name} · ${sel.host}` : "";
   drawLines($("chart"), sel ? sel.series : [], defs, false);
-  $("legend").innerHTML = defs.map(([k,l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join("");
+  $("legend").innerHTML = defs.map(d=>`<span><i style="background:${d[2]}"></i>${ml(d)}</span>`).join("");
 
   // audit
   const aud = wifi && wifi.status && wifi.status.audit;

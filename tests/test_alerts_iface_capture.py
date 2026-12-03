@@ -197,3 +197,37 @@ def test_chain_after_disassoc_and_spoof_is_high_priority():
 def test_cli_rejects_unknown_attack():
     with pytest.raises(SystemExit):
         main(["demo", "--attacks", "nope"])
+
+
+def test_telegram_waits_while_offline_and_delivers_later():
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from wifi_detector.alerts import TelegramSink
+    got = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    sink = TelegramSink("tok", "1", timeout=0.5)
+    sink.api_base = "http://127.0.0.1:9"          # offline
+    sink.retry_delay = 0.2
+    _, _, evs = events_for(("deauth",))
+    sink.send(evs[0])
+    time.sleep(0.4)
+    assert not got
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    sink.api_base = f"http://127.0.0.1:{srv.server_address[1]}"
+    for _ in range(80):
+        if got:
+            break
+        time.sleep(0.1)
+    srv.shutdown()
+    assert got, "queued alert was not delivered after the network came back"
