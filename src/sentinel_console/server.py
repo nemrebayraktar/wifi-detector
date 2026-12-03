@@ -35,7 +35,7 @@ from .notify import DesktopNotifier
 STATIC = Path(__file__).with_name("static")
 MAX_BODY = 64 * 1024
 OFFLINE_AFTER = 20.0          # seconds without a message -> sensor shown offline
-SENSOR_NAMES = {"wifi": "Wi-Fi Detector", "flood": "Flood Detector",
+SENSOR_NAMES = {"wifi": "Wi-Fi Detector", "flood": "Flood Detector", "phone": "Phone",
                 "host": "Host Guard (HIDS)", "console": "Console"}
 
 
@@ -148,6 +148,31 @@ class Console:
         self.port = 8787
         self.listen_host = "0.0.0.0"
         self.addresses: List[str] = []
+        from .phone import PhoneWatch
+        self.phone = PhoneWatch()
+        self.phone_lock = threading.Lock()
+        self.sms_counts: Dict[str, int] = {}
+
+    def sms(self, device: str, sender: str, text: str, ts: Optional[float] = None) -> List[dict]:
+        """One forwarded SMS from a phone. Returns the alerts it caused."""
+        device = (device or "phone").strip()[:40] or "phone"
+        with self.phone_lock:
+            alerts = self.phone.add(device, sender, text or "", ts)
+            self.sms_counts[device] = self.sms_counts.get(device, 0) + 1
+            bomb = self.phone.bombs.get(device)
+            status = {"v": 1, "type": "status", "sensor": "phone", "host": device,
+                      "ts": time.time(),
+                      "metrics": {"sms": self.sms_counts[device],
+                                  "codes": bomb.count if bomb else 0,
+                                  "bomb": 1 if bomb else 0}}
+        self.ingest(status)
+        return [self.ingest(a) for a in alerts]
+
+    def phone_tick(self) -> None:
+        with self.phone_lock:
+            alerts = self.phone.tick()
+        for a in alerts:
+            self.ingest(a)
 
     def ingest(self, raw: dict) -> Optional[dict]:
         msg = _sanitize(raw)
@@ -190,6 +215,28 @@ class Console:
 
     def check_key(self, given: str) -> bool:
         return bool(self.key) and hmac.compare_digest(given.encode(), self.key.encode())
+
+
+def _parse_sms_body(raw: str, ctype: str) -> dict:
+    """Accept JSON, form-encoded, or plain text (the whole body is the message)."""
+    raw = raw.strip()
+    if not raw:
+        return {}
+    if raw.startswith("{"):
+        try:
+            d = json.loads(raw)
+            if isinstance(d, dict):
+                return {"text": str(d.get("text") or d.get("message") or d.get("msg") or ""),
+                        "from": str(d.get("from") or d.get("sender") or "?"),
+                        "device": str(d.get("device") or "phone")}
+        except ValueError:
+            pass
+    if "application/x-www-form-urlencoded" in ctype or ("=" in raw and "&" in raw and "\n" not in raw):
+        q = parse_qs(raw)
+        if q.get("text") or q.get("msg"):
+            return {"text": (q.get("text") or q.get("msg"))[0], "from": (q.get("from") or ["?"])[0],
+                    "device": (q.get("device") or ["phone"])[0]}
+    return {"text": raw, "from": "?", "device": "phone"}
 
 
 def _is_local(addr: str) -> bool:
@@ -255,6 +302,27 @@ def make_handler(console: Console):
                                        "addresses": console.addresses if remote else [],
                                        "remote": remote}
                 return self._json(200, snap)
+            if url.path == "/phone":
+                if not self._authorized(write=False):
+                    return self._send(401, b"Sentinel Console: open /phone?key=YOUR_KEY",
+                                      "text/plain; charset=utf-8")
+                return self._send(200, (STATIC / "phone.html").read_bytes(),
+                                  "text/html; charset=utf-8")
+            if url.path == "/api/sms":            # GET form for simple automation apps
+                if not self._authorized(write=True):
+                    return self._json(401, {"error": "key required"})
+                q = parse_qs(url.query)
+                text = (q.get("text") or q.get("msg") or [""])[0]
+                if not text:
+                    return self._json(400, {"error": "text missing"})
+                n = console.sms((q.get("device") or ["phone"])[0], (q.get("from") or ["?"])[0],
+                                text)
+                return self._json(200, {"ok": True, "alerts": len(n)})
+            if url.path == "/api/phone":
+                if not self._authorized(write=False):
+                    return self._json(401, {"error": "key required"})
+                with console.phone_lock:
+                    return self._json(200, console.phone.state())
             if url.path == "/api/health":
                 return self._json(200, {"ok": True, "version": __version__})
             self._json(404, {"error": "not found"})
@@ -266,6 +334,29 @@ def make_handler(console: Console):
                     return self._json(401, {"error": "key required"})
                 console.test_alert()
                 return self._json(200, {"ok": True})
+            if url.path in ("/api/sms", "/api/check"):
+                if not self._authorized(write=(url.path == "/api/sms")):
+                    return self._json(401, {"error": "wrong or missing key"})
+                try:
+                    length = min(int(self.headers.get("Content-Length") or 0), MAX_BODY)
+                except ValueError:
+                    length = 0
+                raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
+                data = _parse_sms_body(raw, self.headers.get("Content-Type", ""))
+                if url.path == "/api/check":
+                    from .phish import ADVICE_EN, ADVICE_TR, analyse_text
+                    d = analyse_text(data.get("text", "")).to_dict()
+                    d["advice"] = {"en": ADVICE_EN, "tr": ADVICE_TR}
+                    return self._json(200, d)
+                if not data.get("text"):
+                    return self._json(400, {"error": "text missing"})
+                q = parse_qs(url.query)
+                sender = (self.headers.get("X-From") or (q.get("from") or [""])[0]
+                          or data.get("from") or "?")
+                device = (self.headers.get("X-Device") or (q.get("device") or [""])[0]
+                          or data.get("device") or "phone")
+                n = console.sms(device, sender, data["text"])
+                return self._json(200, {"ok": True, "alerts": len(n)})
             if url.path != "/api/events":
                 return self._json(404, {"error": "not found"})
             if not self._authorized(write=True):
@@ -326,6 +417,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--test", action="store_true",
                    help="send one test notification at start")
     p.add_argument("--open", action="store_true", help="open the dashboard in a browser")
+    p.add_argument("--demo-sms", action="store_true",
+                   help="simulate an SMS bomb on a fake phone (no real SMS is sent)")
     p.add_argument("--lang", choices=("en", "tr"), default=None,
                    help="language of popups and Telegram messages (default: system "
                         "language); the dashboard has its own TR/EN switch")
@@ -366,6 +459,7 @@ def main(argv=None) -> int:
     url = f"http://localhost:{args.port}"
     print(f"Sentinel Console {__version__}")
     print(f"  {'Panel     ' if tr else 'Dashboard '}: {url}")
+    print(f"  {'Telefon   ' if tr else 'Phone     '}: http://<{'bu-bilgisayarin-IP' if tr else 'this-computer-IP'}>:{args.port}/phone?key={key}")
     print(f"  {'Anahtar   ' if tr else 'Key       '}: {key}")
     if args.host in ("0.0.0.0", "::"):
         for a in console.addresses:
@@ -386,6 +480,30 @@ def main(argv=None) -> int:
         webbrowser.open(url)
     if args.test:
         console.test_alert()
+
+    def ticker() -> None:
+        while True:
+            time.sleep(30)
+            try:
+                console.phone_tick()
+            except Exception as exc:  # pragma: no cover
+                print(f"[warn] phone tick: {exc}", file=sys.stderr)
+    threading.Thread(target=ticker, daemon=True).start()
+    if args.demo_sms:
+        from .phone import demo_flood
+
+        def flood() -> None:
+            time.sleep(2)
+            print("Simulated SMS bomb started (no real SMS is sent)." if not tr else
+                  "Simüle SMS bombası başladı (gerçek SMS gönderilmez).")
+            t0 = time.time()
+            for sender, text, ts in demo_flood("demo-phone", t0):
+                time.sleep(max(0.0, (ts - t0) / 20 - (time.time() - t0)))
+                console.sms("demo-phone", sender, text)
+            console.phone.quiet = 15
+            time.sleep(20)
+            console.phone_tick()
+        threading.Thread(target=flood, daemon=True).start()
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:

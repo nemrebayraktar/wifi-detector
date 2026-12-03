@@ -63,6 +63,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .stack{display:flex;flex-direction:column;gap:14px;min-width:0}
 
 /* sensors */
+.grp{font-size:12px;color:var(--muted);margin:4px 0 8px;letter-spacing:.5px}
+.grp:not(:first-child){margin-top:14px}
 .sensors{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 .sensor{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:13px;cursor:pointer;transition:.15s}
 .sensor:hover{border-color:#2c3d66}
@@ -151,7 +153,8 @@ td.mono{font-family:var(--mono);font-size:12px;color:var(--muted)}
 
   <div class="grid">
     <div class="stack">
-      <div class="panel"><h2 data-t="sensors"></h2><div class="sensors" id="sensors"></div></div>
+      <div class="panel"><h2 data-t="sensors"></h2><div id="sensors"></div></div>
+      <div class="panel" id="phonePanel" style="display:none"><h2><span data-t="phoneT"></span><span class="spacer"></span><span id="phoneWho" style="text-transform:none;letter-spacing:0"></span></h2><div id="phoneBox"></div></div>
       <div class="panel">
         <h2><span data-t="live"></span><span class="spacer"></span><span id="chartWho" style="text-transform:none;letter-spacing:0"></span></h2>
         <canvas id="chart"></canvas><div class="legend" id="legend"></div>
@@ -165,6 +168,7 @@ td.mono{font-family:var(--mono);font-size:12px;color:var(--muted)}
           <button data-f="wifi">Wi-Fi</button>
           <button data-f="flood">Flood</button>
           <button data-f="host">HIDS</button>
+          <button data-f="phone" data-t="fPhone"></button>
         </span></h2>
       <div class="feed" id="feed"></div>
     </div>
@@ -183,6 +187,8 @@ const T = {
      alarm:"SALDIRI TESPİT EDİLDİ",alarmSub:"Aktif olaylar aşağıda. Sensör izlemeye devam ediyor.",
      idle:"Sensör bekleniyor",idleSub:"Henüz bağlı bir sensör yok. Aşağıdaki komutla bağla.",
      offline:"Sensör bağlantısı yok",offlineSub:"Son 20 saniyedir sensörden haber yok.",
+     fromT:"Gönderen",g_phone:"📱 Telefon",g_computer:"💻 Bilgisayar",g_network:"📡 Ağ",fPhone:"Telefon",lastSms:"son SMS",
+     phoneT:"Telefon: gelen SMS'ler",bombOn:"SMS bombası sürüyor",bombOff:"SMS bombası yok",codeB:"kod",impB:"önemli",scamB:"dolandırıcılık",suspB:"şüpheli",noSms:"Henüz SMS gelmedi.",
      kAlerts:"Toplam alarm",kActive:"Aktif saldırı",kSensors:"Çevrimiçi sensör",kNets:"Görülen ağ",
      sensors:"Sensörler",live:"Canlı trafik",audit:"Wi-Fi güvenlik denetimi",feed:"Alarm akışı",
      fAll:"Tümü",noSensor:"Sensör yok",noAlerts:"Henüz alarm yok. Bir saldırı testi başlattığında burada anında görünecek.",
@@ -199,12 +205,14 @@ const T = {
        disassoc:"Disassociation seli",bssid_spoof:"Sahte MAC (BSSID)",
        file_change:"Kritik dosya değişti",persistence:"Otomatik başlatma",listener:"Yeni dinleyen port",
        user:"Kullanıcı hesabı",admin:"Yönetici yetkisi",posture:"Güvenlik ayarı",process:"Şüpheli süreç",
-       brute_force:"Başarısız girişler",malware:"Zararlı dosya",suspicious_file:"Şüpheli dosya",quarantine:"Karantina",extension:"Tarayıcı eklentisi",
+       brute_force:"Başarısız girişler",malware:"Zararlı dosya",suspicious_file:"Şüpheli dosya",quarantine:"Karantina",extension:"Tarayıcı eklentisi",sms_bomb:"SMS bombası",sms_important:"Sel içinde önemli SMS",sms_scam:"Dolandırıcılık SMS'i",
        syn:"SYN flood",udp:"UDP flood",icmp:"ICMP flood",amp:"Amplifikasyon",test:"Test"}},
  en:{ok:"All clear",okSub:"Every sensor reports normal activity.",
      alarm:"ATTACK DETECTED",alarmSub:"Active incidents below. Sensors keep watching.",
      idle:"Waiting for a sensor",idleSub:"No sensor connected yet. Use the command below.",
      offline:"Sensor connection lost",offlineSub:"No data from the sensor for 20 seconds.",
+     fromT:"From",g_phone:"📱 Phone",g_computer:"💻 Computer",g_network:"📡 Network",fPhone:"Phone",lastSms:"last SMS",
+     phoneT:"Phone: incoming SMS",bombOn:"SMS bombing in progress",bombOff:"No SMS bombing",codeB:"code",impB:"important",scamB:"scam",suspB:"suspicious",noSms:"No SMS yet.",
      kAlerts:"Alerts",kActive:"Active attacks",kSensors:"Sensors online",kNets:"Networks seen",
      sensors:"Sensors",live:"Live traffic",audit:"Wi-Fi security audit",feed:"Alert feed",
      fAll:"All",noSensor:"No sensors",noAlerts:"No alerts yet. Start an attack test and it will appear here instantly.",
@@ -221,7 +229,7 @@ const T = {
        disassoc:"Disassociation flood",bssid_spoof:"Spoofed BSSID",
        file_change:"Critical file changed",persistence:"Autostart entry",listener:"New listening port",
        user:"User account",admin:"Admin rights",posture:"Security setting",process:"Suspicious process",
-       brute_force:"Failed logins",malware:"Malicious file",suspicious_file:"Suspicious file",quarantine:"Quarantine",extension:"Browser extension",
+       brute_force:"Failed logins",malware:"Malicious file",suspicious_file:"Suspicious file",quarantine:"Quarantine",extension:"Browser extension",sms_bomb:"SMS bombing",sms_important:"Important SMS in flood",sms_scam:"Scam SMS",
        udp:"UDP flood",icmp:"ICMP flood",amp:"Amplification",test:"Test"}}
 };
 let lang = (localStorageGet("lang") || ((navigator.language||"").toLowerCase().startsWith("tr") ? "tr" : "en")) === "tr" ? "tr" : "en";
@@ -229,11 +237,12 @@ const t = k => T[lang][k];
 
 const METRICS = {
   wifi:[["deauth_rate","Deauth/s","#f43f5e","Deauth/sn"],["disassoc_rate","Disassoc/s","#fb923c","Disassoc/sn"],["join_rate","Join/s","#fbbf24","Bağlantı/sn"],["beacon_rate","Beacon/s","#22d3ee","Beacon/sn"],["new_aps","New AP","#a78bfa","Yeni AP"]],
+  phone:[["sms","SMS","#22d3ee","SMS"],["codes","Code SMS (flood)","#f43f5e","Kod SMS (sel)"]],
   host:[["alerts","Alerts","#f43f5e","Alarm"],["scanned","Scanned files","#a78bfa","Taranan dosya"],["quarantined","Quarantined","#fbbf24","Karantina"],["processes","Processes","#22d3ee","Süreç"]],
   flood:[["syn_rate","SYN/s","#f43f5e","SYN/sn"],["udp_rate","UDP/s","#fbbf24","UDP/sn"],["icmp_rate","ICMP/s","#22d3ee","ICMP/sn"],["amp_kbps","Amp KB/s","#a78bfa","Amp KB/sn"]]
 };
 const ml = d => (lang==="tr" && d[3]) ? d[3] : d[1];
-const ICON = {extension:"🧩",file_change:"📝",persistence:"🔁",listener:"👂",user:"👤",admin:"👑",posture:"🛡️",process:"⚙️",
+const ICON = {sms_bomb:"📱",sms_important:"🔎",sms_scam:"🎣",extension:"🧩",file_change:"📝",persistence:"🔁",listener:"👂",user:"👤",admin:"👑",posture:"🛡️",process:"⚙️",
   brute_force:"🔐",malware:"☣️",suspicious_file:"⚠️",quarantine:"🧊",disassoc:"🔌",bssid_spoof:"🎭",deauth:"📡",auth_flood:"🌊",evil_twin:"👯",karma:"🎣",csa:"🔀",beacon_flood:"📶",attack_chain:"⛓️",
   syn:"🌀",udp:"💥",icmp:"📣",amp:"🔊",test:"🔔"};
 
@@ -318,7 +327,7 @@ function render(){
 
   // sensors
   if(!selected || !sensors.find(x=>x.sensor+x.host===selected)) selected = sensors[0] ? sensors[0].sensor+sensors[0].host : null;
-  $("sensors").innerHTML = sensors.length ? sensors.map(x=>{
+  const card = x=>{
     const st = x.status||{}, m = st.metrics||{}, atk = active.some(a=>a.sensor===x.sensor&&a.host===x.host);
     const id = x.sensor+x.host;
     let stats = "";
@@ -329,16 +338,24 @@ function render(){
       stats = (METRICS[x.sensor]||METRICS.flood).map(d=>[d[0],ml(d)]).map(([k,l])=>`<div>${l}: <b>${Number(m[k]??0).toFixed(0)}</b></div>`).join("");
     }
     return `<div class="sensor ${id===selected?"sel":""}" data-id="${esc(id)}">
-      <div class="hd"><span class="dot ${!x.online?"off":atk?"atk":""}"></span><span class="nm">${esc(x.name)}</span>
+      <div class="hd"><span class="dot ${atk?"atk":(!x.online&&x.sensor!=="phone")?"off":""}"></span><span class="nm">${esc(x.sensor==="phone"?t("fPhone"):x.name)}</span>
       ${st.learning?`<span class="badge">${t("learning")}</span>`:""}<span class="host">${esc(x.host)}</span></div>
       <div class="stats">${stats}</div>
-      <div style="font-size:11px;color:var(--dim);margin-top:6px">${x.online?t("online"):t("off")} · ${t("last")}: ${t("ago")(s.now-x.last_seen)}</div>
+      <div style="font-size:11px;color:var(--dim);margin-top:6px">${x.sensor==="phone"?t("lastSms"):(x.online?t("online"):t("off"))+" · "+t("last")}: ${t("ago")(s.now-x.last_seen)}</div>
       <canvas class="spark" data-id="${esc(id)}"></canvas></div>`;
-  }).join("") : `<div class="empty">${t("noSensor")}</div>`;
+  };
+  const GROUPS = [["phone",["phone"]],["computer",["host"]],["network",["wifi","flood"]]];
+  $("sensors").innerHTML = sensors.length ? GROUPS.map(([g,kinds])=>{
+    const xs = sensors.filter(x=>kinds.includes(x.sensor));
+    return xs.length ? `<div class="grp">${t("g_"+g)}</div><div class="sensors">${xs.map(card).join("")}</div>` : "";
+  }).join("") + (()=>{ const other = sensors.filter(x=>!GROUPS.some(([,k])=>k.includes(x.sensor)));
+    return other.length ? `<div class="sensors">${other.map(card).join("")}</div>` : ""; })()
+    : `<div class="empty">${t("noSensor")}</div>`;
+  renderPhone();
   document.querySelectorAll(".sensor").forEach(el=>el.onclick=()=>{selected=el.dataset.id; render();});
   document.querySelectorAll("canvas.spark").forEach(cv=>{
     const x = sensors.find(y=>y.sensor+y.host===cv.dataset.id);
-    const key = x.sensor==="wifi" ? "deauth_rate" : x.sensor==="host" ? "alerts" : "syn_rate";
+    const key = x.sensor==="wifi" ? "deauth_rate" : x.sensor==="host" ? "alerts" : x.sensor==="phone" ? "codes" : "syn_rate";
     drawLines(cv, x.series.slice(-60), [[key,"",x.sensor==="wifi"?"#f43f5e":"#22d3ee"]], true);
   });
 
@@ -403,6 +420,26 @@ function drawLines(cv, pts, defs, spark){
 function niceMax(v){ const p = Math.pow(10, Math.floor(Math.log10(v))); for(const m of [1,2,5,10]) if(v<=m*p) return m*p; return 10*p; }
 function fmt(v){ return v>=1000 ? (v/1000).toFixed(v>=10000?0:1)+"k" : (v<10&&v%1? v.toFixed(1) : Math.round(v)); }
 
+/* --- phone panel --- */
+let phoneState = null;
+async function pollPhone(){
+  if(!state || !state.sensors.some(x=>x.sensor==="phone")) return;
+  try{ const r = await fetch(`/api/phone?x=1${Q}`,{cache:"no-store"}); if(r.ok){ phoneState = await r.json(); renderPhone(); } }catch(e){}
+}
+function renderPhone(){
+  const has = state && state.sensors.some(x=>x.sensor==="phone");
+  $("phonePanel").style.display = has ? "" : "none";
+  if(!has || !phoneState) return;
+  const bombs = Object.entries(phoneState.bombs||{});
+  const msgs = (phoneState.messages||[]).slice().reverse().slice(0,30);
+  const badge = (txt,col)=>`<span style="font-size:11px;border-radius:6px;padding:1px 7px;margin-left:6px;border:1px solid ${col}66;color:${col}">${txt}</span>`;
+  $("phoneBox").innerHTML =
+    (bombs.length ? bombs.map(([d,b])=>`<div style="border:1px solid #f43f5e88;background:#2a0b16;border-radius:10px;padding:10px 12px;margin-bottom:10px"><b>📱 ${t("bombOn")} · ${esc(d)}</b><div style="color:#fda4af;font-size:13px;margin-top:3px">${b.count} ${t("codeB")} SMS · ${b.senders} ${t("fromT").toLowerCase()} · ${t("impB")}: ${b.important}</div></div>`).join("")
+                  : `<div style="color:var(--green);margin-bottom:8px">✅ ${t("bombOff")}</div>`) +
+    (msgs.length ? `<table><tr><th></th><th>${t("fromT")}</th><th>SMS</th></tr>` + msgs.map(m=>`<tr><td class="mono">${hhmmss(m.ts)}</td><td>${esc(m.from)}${m.otp?badge(t("codeB"),"#94a3b8"):""}${m.important?badge(t("impB"),"#fbbf24"):""}${m.verdict==="scam"?badge(t("scamB"),"#f43f5e"):m.verdict==="suspicious"?badge(t("suspB"),"#fb923c"):""}</td><td class="issues">${esc(m.text)}</td></tr>`).join("") + `</table>`
+                 : `<div class="empty">${t("noSms")}</div>`);
+}
+
 /* --- polling --- */
 async function poll(){
   try{
@@ -430,7 +467,7 @@ $("filters").onclick = e=>{ const b=e.target.closest("button"); if(!b) return; f
   document.querySelectorAll("#filters button").forEach(x=>x.classList.toggle("on",x===b)); renderFeed(true); };
 setInterval(()=>{ $("clock").textContent = new Date().toLocaleString(lang==="tr"?"tr-TR":"en-GB",{hour12:false}); },1000);
 window.addEventListener("resize", ()=>state&&render());
-applyLang(); poll(); setInterval(poll, 1500);
+applyLang(); poll(); setInterval(poll, 1500); setInterval(pollPhone, 2000);
 </script>
 </body>
 </html>

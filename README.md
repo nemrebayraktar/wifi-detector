@@ -143,6 +143,33 @@ Event format (shared with Flood Detector):
  "details": {}}
 ```
 
+## Phone mode: SMS bombing and scam messages
+
+Sentinel Console also watches a phone. The phone forwards incoming SMS to the
+console (Android: MacroDroid / Tasker; iPhone: a Shortcuts automation) and the
+console:
+
+- recognises an **SMS bomb**: many verification-code SMS from many senders in a
+  few minutes, i.e. someone entered your number into lots of sign-up forms. The
+  alert is written to calm people down: what is happening, what to do, what not
+  to do;
+- highlights the **real danger inside the flood**: a bank, e-Devlet or operator
+  message about a login, a transaction or your SIM card arriving during the
+  bombing (floods are used to hide exactly these);
+- checks every message for **scam signs** (fake cargo, fines, prizes, look-alike
+  links), while genuine one-time-code SMS are not flagged.
+
+Codes are masked (`••••••`) before anything is stored or shown, nothing is
+written to disk, and the phone talks only to your own computer. The dashboard
+groups devices into **📱 Phone**, **💻 Computer** and **📡 Network**, and
+`/phone?key=...` is a mobile page for checking a message by pasting it.
+
+```bash
+sentinel-console --open --lang tr --demo-sms   # simulated SMS bomb, no real SMS
+```
+
+Setup for Android and iPhone (Turkish): **[docs/TELEFON.md](docs/TELEFON.md)**
+
 ## Architecture
 
 | Module | Role |
@@ -156,13 +183,16 @@ Event format (shared with Flood Detector):
 | `wifi_detector/simulator.py` | realistic scenario: home network, neighbours, every attack |
 | `sentinel_console/server.py` | HTTP API + state + dispatch |
 | `sentinel_console/notify.py` | native notifications per OS |
+| `sentinel_console/phone.py` | SMS bomb detection, important-message flagging, code masking |
+| `sentinel_console/phish.py` | scam-message analyser (shared with Host Guard) |
+| `sentinel_console/static/phone.html` | mobile page: paste a message, see the bombing status |
 | `sentinel_console/static/index.html` | the dashboard (vanilla JS, canvas charts, TR/EN) |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q        # 53 tests: every attack, no false positives, both languages, interface restore, console auth
+pytest -q        # 62 tests: every attack, no false positives, both languages, interface restore, console auth
 ```
 
 CI runs the tests on Linux, macOS and Windows with Python 3.9 and 3.12.

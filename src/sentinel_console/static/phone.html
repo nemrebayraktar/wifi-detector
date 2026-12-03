@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Sentinel · Telefon</title>
+<style>
+body{margin:0;font:17px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;background:#0b1220;color:#e6ecf7}
+.w{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:22px;margin:0 0 4px}.s{color:#93a3c3;margin:0 0 16px;font-size:15px}
+.card{border-radius:14px;padding:14px 16px;border:1px solid #24314f;background:#0f1a2e;margin-bottom:14px}
+.ok{border-color:#34d39955}.bad{border-color:#f43f5e;background:#2a0b16}.warn{border-color:#fbbf24;background:#2a2008}
+textarea{width:100%;min-height:120px;box-sizing:border-box;border-radius:12px;border:1px solid #24314f;
+background:#0b1426;color:#fff;padding:12px;font:inherit}
+button{margin-top:10px;width:100%;font:600 18px sans-serif;padding:13px;border-radius:12px;border:0;background:#22d3ee;color:#04202a}
+ul{padding-left:20px;margin:6px 0}li{margin:4px 0}.lang{float:right;color:#93a3c3}
+.msg{font-size:14px;border-top:1px solid #1c2742;padding:8px 0}.msg b{font-weight:600}.mut{color:#93a3c3;font-size:13px}
+</style></head><body><div class="w">
+<span class="lang" id="lg">EN</span>
+<h1 id="h">🛡️ Telefon koruması</h1><p class="s" id="hs">SMS bombası ve dolandırıcılık mesajı kontrolü</p>
+<div class="card ok" id="bomb"></div>
+<div class="card"><b id="ct">Bir mesaj şüpheli mi?</b>
+<textarea id="m" placeholder="SMS, WhatsApp mesajı ya da linki buraya yapıştır"></textarea>
+<button id="b">Kontrol et</button><div id="r" style="margin-top:12px"></div></div>
+<div class="card"><b id="lt">Son gelen SMS'ler</b><div id="list" class="mut"></div></div>
+</div><script>
+const KEY=new URLSearchParams(location.search).get("key")||"";const Q=KEY?"key="+encodeURIComponent(KEY):"";
+let L=(navigator.language||"tr").toLowerCase().startsWith("tr")?"tr":"en";
+const T={tr:{h:"🛡️ Telefon koruması",hs:"SMS bombası ve dolandırıcılık mesajı kontrolü",ct:"Bir mesaj şüpheli mi?",b:"Kontrol et",lt:"Son gelen SMS'ler",
+ok:"✅ Şu an SMS bombası yok. Her şey sakin.",on:"📱 SMS bombası sürüyor. Sakin ol: bu kodlar tek başına zarar veremez. Kodları paylaşma, linklere tıklama, telefonu sessize al. Bankadan gelen ve senin yapmadığın bir işlem mesajı varsa resmi numaradan ara.",
+none:"Henüz SMS gelmedi.",w:"Neden?",a:"Ne yapmalı?",v:{scam:"🚨 Büyük olasılıkla DOLANDIRICILIK",suspicious:"⚠️ ŞÜPHELİ",no_signs:"✅ Belirgin bir tehlike işareti yok (yine de dikkatli ol)"}},
+en:{h:"🛡️ Phone protection",hs:"SMS bombing and scam-message check",ct:"Is a message suspicious?",b:"Check",lt:"Latest SMS",
+ok:"✅ No SMS bombing right now. All calm.",on:"📱 SMS bombing in progress. Stay calm: these codes can't hurt you on their own. Don't share codes, don't click links, put the phone on silent. If your bank reports a transaction you didn't make, call its official number.",
+none:"No SMS yet.",w:"Why?",a:"What to do?",v:{scam:"🚨 Very likely a SCAM",suspicious:"⚠️ SUSPICIOUS",no_signs:"✅ No obvious warning signs (stay careful)"}}};
+const e=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));let last=null,ps=null;
+function lang(){document.documentElement.lang=L;for(const k of ["h","hs","ct","lt"])document.getElementById(k).textContent=T[L][k];
+document.getElementById("b").textContent=T[L].b;document.getElementById("lg").textContent=L==="tr"?"EN":"TR";show();phone()}
+function show(){const r=document.getElementById("r");if(!last){r.innerHTML="";return}
+let h=`<div class="card ${last.verdict==="scam"?"bad":last.verdict==="suspicious"?"warn":"ok"}" style="margin:0"><b>${T[L].v[last.verdict]}</b>`;
+const rs=last.reasons.filter(x=>x.weight>0);if(rs.length)h+=`<div style="margin-top:6px">${T[L].w}</div><ul>${rs.map(x=>"<li>"+e(x[L])+"</li>").join("")}</ul>`;
+if(last.verdict!=="no_signs")h+=`<div>${T[L].a}</div><ul>${last.advice[L].map(x=>"<li>"+e(x)+"</li>").join("")}</ul>`;r.innerHTML=h+"</div>"}
+function phone(){const b=document.getElementById("bomb"),l=document.getElementById("list");if(!ps){b.textContent=T[L].ok;return}
+const on=Object.keys(ps.bombs||{}).length>0;b.className="card "+(on?"bad":"ok");b.textContent=on?T[L].on:T[L].ok;
+const ms=(ps.messages||[]).slice().reverse().slice(0,15);
+l.innerHTML=ms.length?ms.map(m=>`<div class="msg"><b>${e(m.from)}</b> ${m.verdict==="scam"?"🎣":m.important?"🔎":m.otp?"🔢":""} <span class="mut">${new Date(m.ts*1000).toLocaleTimeString()}</span><br>${e(m.text)}</div>`).join(""):T[L].none}
+async function poll(){try{const r=await fetch("/api/phone?"+Q,{cache:"no-store"});if(r.ok){ps=await r.json();phone()}}catch(x){}}
+document.getElementById("lg").onclick=()=>{L=L==="tr"?"en":"tr";lang()};
+document.getElementById("b").onclick=async()=>{const r=await fetch("/api/check?"+Q,{method:"POST",headers:{"Content-Type":"text/plain"},body:document.getElementById("m").value});last=await r.json();show()};
+lang();poll();setInterval(poll,3000);
+</script></body></html>
