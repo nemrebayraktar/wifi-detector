@@ -35,7 +35,8 @@ from .notify import DesktopNotifier
 STATIC = Path(__file__).with_name("static")
 MAX_BODY = 64 * 1024
 OFFLINE_AFTER = 20.0          # seconds without a message -> sensor shown offline
-SENSOR_NAMES = {"wifi": "Wi-Fi Detector", "flood": "Flood Detector", "console": "Console"}
+SENSOR_NAMES = {"wifi": "Wi-Fi Detector", "flood": "Flood Detector",
+                "host": "Host Guard (HIDS)", "console": "Console"}
 
 
 def _clip(v, n: int = 300):

@@ -164,6 +164,7 @@ td.mono{font-family:var(--mono);font-size:12px;color:var(--muted)}
           <button data-f="all" class="on" data-t="fAll"></button>
           <button data-f="wifi">Wi-Fi</button>
           <button data-f="flood">Flood</button>
+          <button data-f="host">HIDS</button>
         </span></h2>
       <div class="feed" id="feed"></div>
     </div>
@@ -196,6 +197,9 @@ const T = {
      labels:{deauth:"Deauth saldırısı",auth_flood:"Kimlik doğrulama seli",evil_twin:"Evil twin (sahte ikiz)",
        karma:"Karma / MANA sahte AP",csa:"Sahte kanal değiştirme",beacon_flood:"Beacon seli",attack_chain:"Saldırı zinciri",
        disassoc:"Disassociation seli",bssid_spoof:"Sahte MAC (BSSID)",
+       file_change:"Kritik dosya değişti",persistence:"Otomatik başlatma",listener:"Yeni dinleyen port",
+       user:"Kullanıcı hesabı",admin:"Yönetici yetkisi",posture:"Güvenlik ayarı",process:"Şüpheli süreç",
+       brute_force:"Başarısız girişler",malware:"Zararlı dosya",suspicious_file:"Şüpheli dosya",quarantine:"Karantina",
        syn:"SYN flood",udp:"UDP flood",icmp:"ICMP flood",amp:"Amplifikasyon",test:"Test"}},
  en:{ok:"All clear",okSub:"Every sensor reports normal activity.",
      alarm:"ATTACK DETECTED",alarmSub:"Active incidents below. Sensors keep watching.",
@@ -215,6 +219,9 @@ const T = {
      labels:{deauth:"Deauth attack",auth_flood:"Authentication flood",evil_twin:"Evil twin",karma:"Karma / MANA rogue AP",
        csa:"Spoofed channel switch",beacon_flood:"Beacon flood",attack_chain:"Attack chain",syn:"SYN flood",
        disassoc:"Disassociation flood",bssid_spoof:"Spoofed BSSID",
+       file_change:"Critical file changed",persistence:"Autostart entry",listener:"New listening port",
+       user:"User account",admin:"Admin rights",posture:"Security setting",process:"Suspicious process",
+       brute_force:"Failed logins",malware:"Malicious file",suspicious_file:"Suspicious file",quarantine:"Quarantine",
        udp:"UDP flood",icmp:"ICMP flood",amp:"Amplification",test:"Test"}}
 };
 let lang = (localStorageGet("lang") || ((navigator.language||"").toLowerCase().startsWith("tr") ? "tr" : "en")) === "tr" ? "tr" : "en";
@@ -222,9 +229,11 @@ const t = k => T[lang][k];
 
 const METRICS = {
   wifi:[["deauth_rate","Deauth/s","#f43f5e"],["disassoc_rate","Disassoc/s","#fb923c"],["join_rate","Join/s","#fbbf24"],["beacon_rate","Beacon/s","#22d3ee"],["new_aps","New AP","#a78bfa"]],
+  host:[["alerts","Alerts","#f43f5e"],["scanned","Scanned files","#a78bfa"],["quarantined","Quarantined","#fbbf24"],["processes","Processes","#22d3ee"]],
   flood:[["syn_rate","SYN/s","#f43f5e"],["udp_rate","UDP/s","#fbbf24"],["icmp_rate","ICMP/s","#22d3ee"],["amp_kbps","Amp KB/s","#a78bfa"]]
 };
-const ICON = {disassoc:"🔌",bssid_spoof:"🎭",deauth:"📡",auth_flood:"🌊",evil_twin:"👯",karma:"🎣",csa:"🔀",beacon_flood:"📶",attack_chain:"⛓️",
+const ICON = {file_change:"📝",persistence:"🔁",listener:"👂",user:"👤",admin:"👑",posture:"🛡️",process:"⚙️",
+  brute_force:"🔐",malware:"☣️",suspicious_file:"⚠️",quarantine:"🧊",disassoc:"🔌",bssid_spoof:"🎭",deauth:"📡",auth_flood:"🌊",evil_twin:"👯",karma:"🎣",csa:"🔀",beacon_flood:"📶",attack_chain:"⛓️",
   syn:"🌀",udp:"💥",icmp:"📣",amp:"🔊",test:"🔔"};
 
 let state = null, seq = 0, alerts = [], filter = "all", selected = null, firstLoad = true;
@@ -273,7 +282,9 @@ function render(){
   const s = state, sensors = s.sensors;
   $("ver").textContent = "v"+s.version;
   const online = sensors.filter(x=>x.online);
-  const active = s.active || [];
+  // continuous attacks (start without end) + one-off HIGH alerts from the last 2 minutes
+  const recentHigh = alerts.filter(a=>a.state==="event" && a.severity==="high" && a.kind!=="test" && s.now - a.ts < 120);
+  const active = (s.active || []).concat(recentHigh);
   const ban = $("banner");
   let cls="", title, sub;
   if(active.length){ cls="alarm"; title=t("alarm"); sub=t("alarmSub"); }
@@ -281,7 +292,7 @@ function render(){
   else if(!online.length){ cls="idle"; title=t("offline"); sub=t("offlineSub"); }
   else { title=t("ok"); sub=t("okSub"); }
   ban.className = "banner "+cls; $("bTitle").textContent=title; $("bSub").textContent=sub;
-  $("bChips").innerHTML = active.map(a=>`<span class="chip">${ICON[a.kind]||"⚠️"} ${esc(t("labels")[a.kind]||a.label)} · ${esc(a.host)} · ${hhmmss(a.ts)}</span>`).join("");
+  $("bChips").innerHTML = active.slice(0,6).map(a=>`<span class="chip">${ICON[a.kind]||"⚠️"} ${esc(t("labels")[a.kind]||a.label)} · ${esc(a.host)} · ${hhmmss(a.ts)}</span>`).join("");
   document.title = (active.length?"🔴 ":"")+"Sentinel Console";
 
   // connect hint
@@ -314,7 +325,7 @@ function render(){
       stats = `<div>${t("ch")}: <b>${st.channel ?? (st.metrics ? t("hop") : "–")}</b></div><div>${t("nets")}: <b>${m.networks ?? "–"}</b></div>
         <div>Deauth/s: <b>${(m.deauth_rate??0).toFixed(1)}</b></div><div>${t("rogue")}: <b style="color:${m.rogues?"var(--red)":""}">${m.rogues ?? 0}</b></div>`;
     } else {
-      stats = METRICS.flood.map(([k,l])=>`<div>${l}: <b>${Number(m[k]??0).toFixed(0)}</b></div>`).join("");
+      stats = (METRICS[x.sensor]||METRICS.flood).map(([k,l])=>`<div>${l}: <b>${Number(m[k]??0).toFixed(0)}</b></div>`).join("");
     }
     return `<div class="sensor ${id===selected?"sel":""}" data-id="${esc(id)}">
       <div class="hd"><span class="dot ${!x.online?"off":atk?"atk":""}"></span><span class="nm">${esc(x.name)}</span>
@@ -326,7 +337,7 @@ function render(){
   document.querySelectorAll(".sensor").forEach(el=>el.onclick=()=>{selected=el.dataset.id; render();});
   document.querySelectorAll("canvas.spark").forEach(cv=>{
     const x = sensors.find(y=>y.sensor+y.host===cv.dataset.id);
-    const key = x.sensor==="wifi" ? "deauth_rate" : "syn_rate";
+    const key = x.sensor==="wifi" ? "deauth_rate" : x.sensor==="host" ? "alerts" : "syn_rate";
     drawLines(cv, x.series.slice(-60), [[key,"",x.sensor==="wifi"?"#f43f5e":"#22d3ee"]], true);
   });
 
